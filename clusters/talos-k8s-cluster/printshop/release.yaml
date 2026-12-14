@@ -1,0 +1,69 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: printshop
+  namespace: printshop
+spec:
+  interval: 10m
+  timeout: 10m
+  chart:
+    spec:
+      chart: ./deploy/helm/printshop
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: printshop-api
+      interval: 1m
+  install:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  upgrade:
+    strategy:
+      name: RetryOnFailure
+      retryInterval: 1m
+  values:
+    existingSecret: printshop-secrets
+    apiImage:
+      tag: sha-1485383fbe13f7640cdb6dc897c1f6950fe80eb6
+    spaImage:
+      tag: sha-308ce3eb19c58af599ab1214797a6267acb13dc5
+    storageClass: local-path
+    gateway:
+      enabled: true
+      className: cilium
+      hostname: printshop.talos.internal.bellee.net
+      issuerName: internal-ca
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              kind: Gateway
+              name: printshop
+            patch: |
+              - op: add
+                path: /spec/infrastructure
+                value:
+                  annotations:
+                    lbipam.cilium.io/ips: "172.16.0.7"
+                  labels:
+                    bgp: public
+              - op: add
+                path: /spec/listeners/-
+                value:
+                  name: http
+                  protocol: HTTP
+                  port: 80
+                  hostname: printshop.talos.internal.bellee.net
+                  allowedRoutes:
+                    namespaces:
+                      from: Same
+          - target:
+              kind: HTTPRoute
+              name: printshop
+            patch: |
+              - op: add
+                path: /metadata/annotations
+                value:
+                  dns.mikrotik/enabled: "true"
+                  dns.mikrotik/comment: "Printshop patterns lab"
